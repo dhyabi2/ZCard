@@ -55,6 +55,7 @@ const PAY_TYPE_META: Record<string, { icon: string; label: string }> = {
   usdt: { icon: 'usdt', label: 'USDT' },
   tron: { icon: 'usdt', label: 'TRON' },
   trx: { icon: 'usdt', label: 'TRX' },
+  nano: { icon: 'nano', label: 'Nano (XNO)' },
   h5: { icon: 'ri:alipay-line', label: '手机网站支付' },
   scan: { icon: 'ri:qr-scan-line', label: '当面付扫码' },
   pos: { icon: 'ri:alipay-line', label: '刷卡支付' },

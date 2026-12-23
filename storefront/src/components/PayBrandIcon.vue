@@ -20,6 +20,7 @@ const BRANDS: Record<string, { bg: string; text: string; label: string }> = {
   usdt: { bg: '#26A17B', text: '#ffffff', label: '₮' },
   tron: { bg: '#26A17B', text: '#ffffff', label: '₮' },
   trx: { bg: '#26A17B', text: '#ffffff', label: '₮' },
+  nano: { bg: '#209CE9', text: '#ffffff', label: 'Ӿ' },
   epay: { bg: '#FF6A00', text: '#ffffff', label: '易' },
   codepay: { bg: '#FF6A00', text: '#ffffff', label: '码' },
   epusdt: { bg: '#26A17B', text: '#ffffff', label: 'E' },

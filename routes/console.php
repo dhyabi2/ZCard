@@ -14,6 +14,9 @@ Artisan::command('inspire', function () {
 // 超时关单:每5分钟扫描,关闭超时未支付订单并释放卡密
 Schedule::command('orders:close-expired')->everyFiveMinutes()->withoutOverlapping();
 
+// Nano(XNO)到账检查:每分钟查询 Nano 通道待支付流水的链上转入(无启用的 Nano 通道时直接返回)
+Schedule::command('payments:check-nano')->everyMinute()->withoutOverlapping();
+
 // 分站利润解冻:每天扫描,将过冻结期的 pending 账本转为 available(spec §7)
 Schedule::call(function () {
     SubsiteLedgerEntry::where('status', 'pending')
