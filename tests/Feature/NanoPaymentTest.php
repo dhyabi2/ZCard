@@ -250,6 +250,34 @@ class NanoPaymentTest extends TestCase
         $used->delete();
         $this->post('/api/payments/callback/nano', $callback)->assertOk()->assertSee('success');
         $this->assertSame('paid', $order->fresh()->status);
+        // 回调路径同样记录块哈希,之后同一转账不能再确认其他流水
+        $this->assertSame($send, Payment::where('order_id', $order->id)->value('channel_order_no'));
+    }
+
+    public function test_command_skips_pending_payments_with_identical_amounts(): void
+    {
+        $driver = new NanoDriver;
+        // 找两个订单号:同价时订单标记碰撞 → 应付 raw 完全相同
+        $seen = [];
+        for ($i = 0; ; $i++) {
+            $raw = $driver->expectedRaw('ORD-C-'.$i, 1600, '1.6');
+            if (isset($seen[$raw])) {
+                [$a, $b] = [$seen[$raw], 'ORD-C-'.$i];
+                break;
+            }
+            $seen[$raw] = 'ORD-C-'.$i;
+        }
+
+        $this->makeChannel();
+        $first = $this->makeOrder($a, 1600);
+        $second = $this->makeOrder($b, 1600);
+        $send = $this->hash('send-collide');
+        $this->fakeNode(receivable: [$send => ['amount' => $raw, 'source' => self::PAYER]], blocks: [$send => $this->sendBlock($raw)]);
+
+        $this->artisan('payments:check-nano')->assertSuccessful();
+
+        $this->assertSame('pending', $first->fresh()->status);
+        $this->assertSame('pending', $second->fresh()->status);
     }
 
     public function test_command_ignores_payments_older_than_the_window(): void

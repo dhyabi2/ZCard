@@ -337,6 +337,8 @@ class PaymentService
                 'status' => 'success',
                 'paid_at' => now(),
                 'raw' => $data['raw'] ?? $request->all(),
+                // 网关/链上流水号(驱动 verifyCallback 返回),供对账与 Nano 等通道防重复确认
+                'channel_order_no' => $data['channel_order_no'] ?? $payment->channel_order_no,
             ]);
 
             return 'success';
@@ -389,15 +391,19 @@ class PaymentService
         // 标记支付流水 + 充值单为已支付 → 入账余额,全部在同一事务内,
         // 保证原子性(任一步失败整体回滚,避免"已标 paid 但未入账"或"入账成功但回滚状态"的不一致)。
         // 事务返回值:null=并发已处理(幂等直接返回 success),非 null=本次完成转换。
-        $converted = DB::transaction(function () use ($recharge, $payment, $request) {
+        $converted = DB::transaction(function () use ($recharge, $payment, $request, $data) {
             $locked = Recharge::where('id', $recharge->id)->lockForUpdate()->firstOrFail();
             // 并发回调:另一请求已将状态改为 paid → 本次不重复入账
             if ($locked->status !== Recharge::STATUS_PENDING) {
                 return null;
             }
             $locked->update(['status' => Recharge::STATUS_PAID, 'paid_at' => now()]);
-            Payment::whereKey($payment->id)
-                ->update(['status' => 'success', 'paid_at' => now(), 'raw' => $request->all()]);
+            Payment::whereKey($payment->id)->update([
+                'status' => 'success',
+                'paid_at' => now(),
+                'raw' => $request->all(),
+                'channel_order_no' => $data['channel_order_no'] ?? $payment->channel_order_no,
+            ]);
 
             // 入账(同事务):BillService::record 内部 DB::transaction 会退化为保存点,
             // 抛异常时整体回滚(recharge + payment + bill + balance 一起回退)。

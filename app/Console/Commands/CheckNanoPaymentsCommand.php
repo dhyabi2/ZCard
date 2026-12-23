@@ -37,6 +37,9 @@ class CheckNanoPaymentsCommand extends Command
                 ->orderBy('id')
                 ->get();
 
+            // 先算出每笔待支付流水的应付 raw;订单标记(1~999999 raw)可能碰撞,
+            // 两笔流水应付 raw 相同时无法区分付款归属 → 都跳过并告警,交由人工处理。
+            $expected = [];
             foreach ($pending as $payment) {
                 $bizNo = $payment->order_id
                     ? Order::whereKey($payment->order_id)->value('order_no')
@@ -44,12 +47,28 @@ class CheckNanoPaymentsCommand extends Command
                 if (! $bizNo) {
                     continue;
                 }
+                try {
+                    $raw = $driver->expectedRaw($bizNo, (int) $payment->charged_amount, (string) ($config['xno_price'] ?? ''));
+                } catch (\RuntimeException $e) {
+                    $this->warn("{$bizNo}: {$e->getMessage()}");
+
+                    continue;
+                }
+                $expected[$bizNo] = ['payment' => $payment, 'raw' => $raw];
+            }
+            $counts = array_count_values(array_column($expected, 'raw'));
+
+            foreach ($expected as $bizNo => ['payment' => $payment, 'raw' => $raw]) {
+                if ($counts[$raw] > 1) {
+                    $this->warn("{$bizNo}: 应付金额 {$raw} raw 与其他待支付流水相同,跳过自动确认");
+
+                    continue;
+                }
 
                 try {
-                    $expected = $driver->expectedRaw($bizNo, (int) $payment->charged_amount, (string) ($config['xno_price'] ?? ''));
                     $used = Payment::whereNotNull('channel_order_no')->where('channel', $channel->code)
                         ->pluck('channel_order_no')->all();
-                    $hash = $driver->findIncoming($config, $expected, $used);
+                    $hash = $driver->findIncoming($config, $raw, $used);
                 } catch (\RuntimeException $e) {
                     $this->warn("{$bizNo}: {$e->getMessage()}");
 
@@ -59,13 +78,13 @@ class CheckNanoPaymentsCommand extends Command
                     continue;
                 }
 
+                // 统一回调流程:驱动按 block_info 链上核对,PaymentService 核对金额、发货,并记录 channel_order_no
                 $request = Request::create('/', 'POST', [
                     'out_trade_no' => $bizNo,
                     'amount' => (int) $payment->charged_amount,
                     'block' => $hash,
                 ]);
                 if ($payments->handleCallback($channel->code, $request) === 'success') {
-                    Payment::whereKey($payment->id)->update(['channel_order_no' => $hash]);
                     $confirmed++;
                     $this->info("{$bizNo}: 已确认 {$hash}");
                 }
